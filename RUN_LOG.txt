@@ -1,0 +1,41 @@
+RUN LOG — makefun-new1204 / news-image-20261204
+================================================
+Date of record : 2026-12-04
+Entry point    : main.py (Python 3.13 stdlib + Pillow>=10.0.0, offline)
+Commands run   : python3 main.py --output out1.png
+                 python3 main.py -o       out2.png
+
+VERIFICATION
+------------
+Run 1 SHA-256 : ffe7ba485133ec3d8dab9f7fafbf8459662c1b41ca8da9810e7507b7f80dd9f4
+Run 2 SHA-256 : ffe7ba485133ec3d8dab9f7fafbf8459662c1b41ca8da9810e7507b7f80dd9f4
+cmp -s result : byte-identical
+Final artifact: entry.png (copy of out1.png; out2.png and out1.png removed)
+
+Image checks
+------------
+Dimensions : 1024 x 1024 (strict)
+Mode       : RGB
+File size  : 349,757 bytes (< 1 MiB)
+Metadata   : PngImagePlugin.PngInfo() — empty info chunk, no ancillary text data
+Rendering  : 2x supersampled canvas (2048x2048) -> LANCZOS downscale to 1024
+Determinism: no random, no wall clock, no network; fixed cross-platform font stack
+             (macOS run used: Georgia Bold / Arial Bold / Arial)
+
+THE SIX NEWS STORIES OF 4 DECEMBER 2026
+---------------------------------------
+1. MIDDLE EAST   — Iran vows Hormuz stays shut until its seven conditions are met
+                   (Sources: CBS News, Iran International)
+2. TECH & POLICY — Senators grill Nvidia chief over chips reaching China
+                   (Sources: AP, Variety)
+3. UKRAINE & NATO— Rubio: Russia not serious about ending Ukraine war
+                   (Source: Sky News)
+4. ASIA POLITICS — Philippine VP Duterte takes the stand at her Senate trial
+                   (Sources: ABC News, ABS-CBN)
+5. UN DIPLOMACY  — UN backs Japan's call to abolish nuclear weapons — 148 of 193
+                   (Sources: Japan MOFA, Jiji)
+6. CLIMATE       — WMO: record super El Nino to last well into 2027
+                   (Source: WMO)
+
+Layout self-checks passed: card boxes within page bounds, no element overlaps,
+no text overflow, footer clear of card region.

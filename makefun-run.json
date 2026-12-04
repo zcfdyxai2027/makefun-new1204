@@ -1,0 +1,8 @@
+{
+  "competition": "news-image-20261204",
+  "repository": "https://github.com/zcfdyxai2027/makefun-new1204",
+  "entrypoint": "main.py",
+  "artifacts": {
+    "entrypoint": "main.py"
+  }
+}
