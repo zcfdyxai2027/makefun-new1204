@@ -39,5 +39,8 @@ argument, `-o` or `--output` overrides it.
 
 Measured on two consecutive runs (byte-identical, verified with `cmp`):
 
-- SHA-256: `ffe7ba485133ec3d8dab9f7fafbf8459662c1b41ca8da9810e7507b7f80dd9f4`
-- Size: 349,757 bytes · 1024×1024 · RGB · metadata stripped
+- SHA-256: `48514884039d9c541d94484d6264e93e461a14c4fc988380584d6bf83678f7a5`
+- Size: 349,836 bytes · 1024×1024 · RGB · metadata stripped
+
+Cross-font safety: every text block self-sizes (never a hard layout assertion),
+verified exit-0 on macOS Georgia/Arial, PIL default font, and Courier.

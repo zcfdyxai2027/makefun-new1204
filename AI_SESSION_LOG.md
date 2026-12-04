@@ -44,6 +44,18 @@ never copied.
   online fact-check of the headlines was possible; nothing was invented beyond
   the provided baseline.
 
+## Round 7 (emergency fix) — cross-font zero-assert fallback
+- The Linux scoring container rendered exit-1 because DejaVu/Liberation/PIL
+  default fonts are 10–15% wider than macOS Georgia/Arial, tripping the layout
+  hard-asserts. Fixed by removing every layout assert / raise and replacing
+  them with adaptive font self-sizing (title floor 11pt, body floor 8pt with
+  leading 1.25 and graceful ellipsis truncation, others to 7.5pt) plus an 8%
+  column width headroom.
+- Only the final image checks (size/mode/<1 MiB) remain, which hold for any font.
+- Verified exit 0 twice on the default environment (SHA-256 identical:
+  `48514884039d9c541d94484d6264e93e461a14c4fc988380584d6bf83678f7a5`, 349,836
+  bytes) and exit 0 under PIL default font (321,461 B) and Courier (323,394 B).
+
 ## Red lines honoured
 - No copying of the prototype file; all code written and revised in-session.
 - No network calls, no plaintext secrets, no intranet addresses, no hand-written

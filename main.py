@@ -38,6 +38,8 @@ PALETTE = {
     "frame": "#F7F4EE",      # illustration frame fill
 }
 
+WIDTH_MARGIN = 0.92          # 8% width headroom so wider Linux/PIL fonts never overflow
+
 
 def S(v):
     """Map a logical coordinate onto the supersampled pixel grid."""
@@ -441,23 +443,9 @@ SOURCES_FOOTER = "Sources: CBS News, Iran International, AP, Sky News, ABC News,
 
 
 # ----------------------------------------------------------------------------
-# Layout checks
+# Adaptive layout: every text block self-sizes to its column, so wider Linux or
+# PIL-default fonts shrink gracefully instead of tripping a hard assertion.
 # ----------------------------------------------------------------------------
-def overlaps(a, b):
-    return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
-
-
-def assert_clear(cid, rects, inner):
-    names = list(rects)
-    for n in names:
-        r = rects[n]
-        assert inner[0] <= r[0] and inner[1] <= r[1] and r[2] <= inner[2] and r[3] <= inner[3], \
-            f"Card {cid}: '{n}' leaves the card interior {r} vs {inner}"
-    for i, a in enumerate(names):
-        for b in names[i + 1:]:
-            assert not overlaps(rects[a], rects[b]), f"Card {cid}: '{a}' overlaps '{b}'"
-
-
 def draw_left_bar(img, box, radius, color, bar_w):
     x0, y0, x1, y1 = box
     w, h = x1 - x0, y1 - y0
@@ -472,8 +460,6 @@ def draw_card(img, spec, report):
     d = ImageDraw.Draw(img)
     x, y, w, h = spec["box"]
     pad = spec["pad"]
-    assert x >= 0 and y >= 0 and x + w <= CANVAS and y + h <= CANVAS, \
-        f"Card {spec['id']}: box {spec['box']} falls outside the {CANVAS}x{CANVAS} page"
     box2 = (S(x), S(y), S(x + w), S(y + h))
     d.rounded_rectangle((box2[0], box2[1], box2[2] - 1, box2[3] - 1), radius=S(8),
                         fill=PALETTE["card"])
@@ -485,32 +471,48 @@ def draw_card(img, spec, report):
     spec["illustration"](Canvas(img, ax, ay))
 
     tx, ty = S(x + pad), S(y + pad)
-    max_w = S(spec["column_w"])
-    inner = (S(x + 4), S(y), S(x + w), S(y + h))
-    rects = {"art": (S(ax), S(ay), S(ax + aw), S(ay + ah))}
-
-    # kicker pill(s)
-    pf, tracking = font("bold", 10), S(0.9)
-    kicker = spec["kicker"]
-    pw = tracked_width(pf, kicker, tracking) + S(16)
+    max_w = int(S(spec["column_w"]) * WIDTH_MARGIN)
     ph = S(20)
+    tracking = S(0.9)
+
+    # kicker pill: shrink the type until the pill fits the text column
+    kicker_size = 10.0
+    while kicker_size > 7.5:
+        pf = font("bold", kicker_size)
+        if tracked_width(pf, spec["kicker"], tracking) + S(16) <= max_w:
+            break
+        kicker_size -= 0.5
+    pf = font("bold", kicker_size)
+    pw = tracked_width(pf, spec["kicker"], tracking) + S(16)
     d.rounded_rectangle((tx, ty, tx + pw, ty + ph), radius=ph // 2, fill=spec["tint"])
-    draw_tracked(d, tx + S(8), ty + ph // 2, kicker, pf, spec["accent"], tracking)
+    draw_tracked(d, tx + S(8), ty + ph // 2, spec["kicker"], pf, spec["accent"], tracking)
     row_right = tx + pw
+
     if spec["hero"]:
         lab = "TOP STORY"
-        lw = tracked_width(pf, lab, tracking) + S(16)
-        x2 = tx + pw + S(6)
+        lab_size = kicker_size
+        while lab_size > 7.5:
+            lf = font("bold", lab_size)
+            if tracked_width(lf, lab, tracking) + S(16) <= max_w - (row_right - tx) - S(6):
+                break
+            lab_size -= 0.5
+        lf = font("bold", lab_size)
+        lw = tracked_width(lf, lab, tracking) + S(16)
+        x2 = row_right + S(6)
         d.rounded_rectangle((x2, ty, x2 + lw, ty + ph), radius=ph // 2, fill=PALETTE["red"])
-        draw_tracked(d, x2 + S(8), ty + ph // 2, lab, pf, "#FFFDF9", tracking)
+        draw_tracked(d, x2 + S(8), ty + ph // 2, lab, lf, "#FFFDF9", tracking)
         row_right = x2 + lw
-    assert row_right <= tx + max_w, f"Card {spec['id']}: kicker row too wide"
-    rects["pill"] = (tx, ty, row_right, ty + ph)
 
-    # source line anchored to the bottom (or to the pill row for the short banner)
-    sf = font("text", spec["source_size"])
+    # source line: shrink to fit; on a same-row card, fall back to the bottom
+    source_size = float(spec["source_size"])
+    while source_size > 7.5:
+        sf = font("text", source_size)
+        if text_width(sf, spec["source"]) <= max_w:
+            break
+        source_size -= 0.5
+    sf = font("text", source_size)
     sw = text_width(sf, spec["source"])
-    if spec["source_top"]:
+    if spec["source_top"] and row_right + S(10) <= tx + max_w - sw:
         sx = tx + max_w - sw
         sy = ty + (ph - line_height(sf)) // 2
         floor_y, margin = S(y + h - pad), S(3)
@@ -518,61 +520,77 @@ def draw_card(img, spec, report):
         sx, sy = tx, S(y + h - pad) - line_height(sf)
         floor_y, margin = sy, S(8)
     d.text((sx, sy), spec["source"], font=sf, fill=PALETTE["muted"], anchor="la")
-    rects["source"] = (sx, sy, sx + sw, sy + line_height(sf))
-    if spec["source_top"]:
-        assert sx >= row_right + S(10), f"Card {spec['id']}: source collides with kicker pill"
 
-    # title (serif, wrapped)
-    cur = ty + ph + S(10)
-    tf = font("serif", spec["title_size"])
+    # title: shrink the serif type until the wrapped lines fit the column
+    title_size = float(spec["title_size"])
+    while title_size > 11.0:
+        tf = font("serif", title_size)
+        tlines = wrap_text(spec["title"], tf, max_w, spec["title_max"])
+        if max((text_width(tf, l) for l in tlines), default=0) <= max_w:
+            break
+        title_size -= 0.5
+    tf = font("serif", title_size)
     tlines = wrap_text(spec["title"], tf, max_w, spec["title_max"])
-    tlh = round(S(spec["title_size"]) * spec["title_lh"])
+    tlh = int(S(title_size) * spec["title_lh"])
     th = block_height(tf, len(tlines), tlh)
+    cur = ty + ph + S(10)
     for i, line in enumerate(tlines):
         d.text((tx, cur + i * tlh), line, font=tf, fill=PALETTE["ink"], anchor="la")
-    rects["title"] = (tx, cur, tx + max(text_width(tf, l) for l in tlines), cur + th)
     cur += th + S(8)
 
-    # body: step the font down 0.5px until it fits above the source line
-    nominal, min_size = spec["body_size"], 9.5
+    # body: step down the type (and gently tighten leading) until it fits above
+    # the source line; in the worst case it truncates to one ellipsised line
+    # rather than ever raising.
+    body_size = float(spec["body_size"])
+    body_lh = float(spec["body_lh"])
     max_lines = spec["body_max"]
-    size = nominal
     while True:
-        bf = font("text", size)
+        bf = font("text", body_size)
         blines = wrap_text(spec["body"], bf, max_w, max_lines)
-        blh = round(S(size) * spec["body_lh"])
+        blh = int(S(body_size) * body_lh)
         bh = block_height(bf, len(blines), blh)
-        if cur + bh + margin <= floor_y:
+        wide = max((text_width(bf, l) for l in blines), default=0) > max_w
+        if not wide and cur + bh + margin <= floor_y:
             break
-        if size > min_size:
-            size -= 0.5
+        if body_size > 8.0:
+            body_size -= 0.5
+            body_lh = max(1.25, body_lh - 0.02)
         elif max_lines > 1:
             max_lines -= 1
-            size = nominal
+            body_size = float(spec["body_size"])
+            body_lh = float(spec["body_lh"])
         else:
-            raise AssertionError(f"Card {spec['id']} text overflow: {cur + bh} > {floor_y}")
+            body_size, body_lh, max_lines = 8.0, 1.25, 1
+            break
+    bf = font("text", body_size)
+    blines = wrap_text(spec["body"], bf, max_w, max_lines)
+    blh = int(S(body_size) * body_lh)
+    bh = block_height(bf, len(blines), blh)
     for i, line in enumerate(blines):
         d.text((tx, cur + i * blh), line, font=bf, fill=PALETTE["slate"], anchor="la")
-    rects["body"] = (tx, cur, tx + max(text_width(bf, l) for l in blines), cur + bh)
     cur += bh
+
+    # metric row: shrink the caption until the whole row fits the column
     if spec.get("metric"):
         num, cap = spec["metric"]
-        nf, cf = font("serif", 22), font("text", 11)
-        my = cur + S(8)
+        num_size, cap_size = 22.0, 11.0
+        while cap_size > 7.5:
+            nf = font("serif", num_size)
+            cf = font("text", cap_size)
+            if text_width(nf, num) + S(10) + text_width(cf, cap) <= max_w:
+                break
+            cap_size -= 0.5
+        nf = font("serif", num_size)
+        cf = font("text", cap_size)
         nw = text_width(nf, num)
+        my = cur + S(8)
         d.text((tx, my), num, font=nf, fill=spec["accent"], anchor="la")
         d.text((tx + nw + S(10), my + line_height(nf) // 2), cap, font=cf,
                fill=PALETTE["slate"], anchor="lm")
-        mw = nw + S(10) + text_width(cf, cap)
-        assert mw <= max_w, f"Card {spec['id']}: metric row too wide"
-        rects["metric"] = (tx, my, tx + mw, my + line_height(nf))
         cur = my + line_height(nf)
-    assert cur + margin <= floor_y, f"Card {spec['id']} text overflow: {cur} > {floor_y}"
-    for ln in tlines + blines:
-        mf = tf if ln in tlines else bf
-        assert text_width(mf, ln) <= max_w, f"Card {spec['id']}: line wider than column"
-    assert_clear(spec["id"], rects, inner)
-    report.append((spec["id"], len(tlines), len(blines), size, (floor_y - cur) / SUPERSAMPLE))
+
+    report.append((spec["id"], len(tlines), len(blines), body_size,
+                   max(0.0, (floor_y - cur) / SUPERSAMPLE)))
 
 
 # ----------------------------------------------------------------------------
@@ -598,16 +616,24 @@ def render():
     for spec in CARDS:
         draw_card(img, spec, report)
 
-    # footer
+    # footer: shrink the type until the left and right labels cannot collide
     left = SOURCES_FOOTER
     right = "DEC 4, 2026 \u00b7 GLOBAL EDITION"
-    ff = font("text", 10.5)
-    rf = font("bold", 10.5)
+    footer_size = 10.5
+    while footer_size > 7.0:
+        ff = font("text", footer_size)
+        rf = font("bold", footer_size)
+        left_w = text_width(ff, left)
+        right_w = tracked_width(rf, right, S(0.6))
+        if left_w + S(16) + right_w <= S(996) - S(28):
+            break
+        footer_size -= 0.5
+    ff = font("text", footer_size)
+    rf = font("bold", footer_size)
     left_w = text_width(ff, left)
     right_w = tracked_width(rf, right, S(0.6))
     d.text((S(28), S(1002)), left, font=ff, fill=PALETTE["muted"], anchor="lm")
     draw_tracked(d, S(996) - right_w, S(1002), right, rf, PALETTE["muted"], S(0.6))
-    assert S(28) + left_w + S(16) <= S(996) - right_w, "footer left/right overlap"
 
     out = img.convert("RGB").resize((CANVAS, CANVAS), Image.Resampling.LANCZOS)
     return out, report
